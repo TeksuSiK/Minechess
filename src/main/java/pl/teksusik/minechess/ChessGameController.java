@@ -1,8 +1,13 @@
 package pl.teksusik.minechess;
 
+import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.Square;
+import com.github.bhlangonijr.chesslib.game.GameResult;
+import com.github.bhlangonijr.chesslib.game.Termination;
 import com.github.bhlangonijr.chesslib.move.Move;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -50,21 +55,21 @@ public class ChessGameController implements Listener {
             return;
         }
 
-        ChessGame game = gameOptional.get();
-        ChessBoard chessBoard = game.getBoard();
+        ChessGame chessGame = gameOptional.get();
+        ChessBoard chessBoard = chessGame.getChessBoard();
         Square clicked = chessBoard.toSquare(event.getClickedBlock().getLocation()).get();
 
-        if (!game.isPlayer(player)) {
+        if (!chessGame.isPlayer(player)) {
             player.sendMessage(Component.text("You are not a participant of this game!", NamedTextColor.RED));
             return;
         }
 
-        if (!game.isStarted()) {
+        if (!chessGame.isStarted()) {
             player.sendMessage(Component.text("Waiting for another player...", NamedTextColor.GRAY));
             return;
         }
 
-        if (!game.isPlayerTurn(player)) {
+        if (!chessGame.isPlayerTurn(player)) {
             player.sendMessage(Component.text("It's not your turn!", NamedTextColor.RED));
             return;
         }
@@ -76,7 +81,7 @@ public class ChessGameController implements Listener {
 
         if (selected == null) {
             if (chessBoard.getPiece(clicked).isEmpty()) return;
-            if (game.getPlayerSide(player) != chessBoard.getPieceSide(clicked)) return;
+            if (chessGame.getPlayerSide(player) != chessGame.getPieceSide(clicked)) return;
 
             this.selected.put(uuid, clicked);
 
@@ -85,7 +90,7 @@ public class ChessGameController implements Listener {
                 chessBoard.highlightSquare(player, clicked);
                 squares.add(clicked);
 
-                for (Move move : chessBoard.getLegalMovesFrom(clicked)) {
+                for (Move move : chessGame.getLegalMovesFrom(clicked)) {
                     chessBoard.highlightSquare(player, move.getTo());
                     squares.add(move.getTo());
                 }
@@ -104,32 +109,62 @@ public class ChessGameController implements Listener {
                 return;
             }
 
-            if (chessBoard.movePiece(selected, clicked)) {
-                game.getTimer().ifPresent(ChessTimer::switchSide);
+            if (chessGame.movePiece(selected, clicked)) {
+                chessGame.getTimer().ifPresent(ChessTimer::switchSide);
 
-                Player opponent = Bukkit.getPlayer(game.getOpponentUuid(player));
-                if (opponent == null) {
-                    return;
-                }
+                Player opponent = Bukkit.getPlayer(chessGame.getOpponentUuid(player));
 
-                if (chessBoard.isMated()) {
+                if (chessGame.isMated()) {
                     player.sendMessage(Component.text("Checkmate! You win!", NamedTextColor.GREEN));
-                    opponent.sendMessage(Component.text("Checkmate! You lose!", NamedTextColor.RED));
-                    this.gameManager.removeGame(game.getUuid());
-                } else if (chessBoard.isStaleMate()) {
+                    if (opponent != null) {
+                        opponent.sendMessage(Component.text("Checkmate! You lose!", NamedTextColor.RED));
+                    }
+
+                    Side winner = chessGame.getSideToMove() == Side.WHITE ? Side.BLACK : Side.WHITE;
+                    GameResult result = winner == Side.WHITE ? GameResult.WHITE_WON : GameResult.BLACK_WON;
+                    chessGame.finish(result, Termination.NORMAL);
+                    this.endGame(chessGame, player, opponent);
+                } else if (chessGame.isStaleMate()) {
                     player.sendMessage(Component.text("Stalemate! It's a draw!", NamedTextColor.GRAY));
-                    opponent.sendMessage(Component.text("Stalemate! It's a draw!", NamedTextColor.GRAY));
-                    this.gameManager.removeGame(game.getUuid());
-                } else if (chessBoard.isDraw()) {
+                    if (opponent != null) {
+                        opponent.sendMessage(Component.text("Stalemate! It's a draw!", NamedTextColor.GRAY));
+                    }
+
+                    chessGame.finish(GameResult.DRAW, Termination.NORMAL);
+                    this.endGame(chessGame, player, opponent);
+                } else if (chessGame.isDraw()) {
                     player.sendMessage(Component.text("Draw!", NamedTextColor.GRAY));
-                    opponent.sendMessage(Component.text("Draw!", NamedTextColor.GRAY));
-                    this.gameManager.removeGame(game.getUuid());
-                } else if (chessBoard.isKingAttacked()) {
-                    opponent.sendMessage(Component.text("Check!", NamedTextColor.YELLOW));
+                    if (opponent != null) {
+                        opponent.sendMessage(Component.text("Draw!", NamedTextColor.GRAY));
+                    }
+
+                    chessGame.finish(GameResult.DRAW, Termination.NORMAL);
+                    this.endGame(chessGame, player, opponent);
+                } else if (chessGame.isKingAttacked()) {
+                    if (opponent != null) {
+                        opponent.sendMessage(Component.text("Check!", NamedTextColor.YELLOW));
+                    }
                 }
             }
 
             this.selected.remove(uuid);
         }
+    }
+
+    private void endGame(ChessGame game, Player player, Player opponent) {
+        String pgn = game.exportToPgn();
+        Component pgnMessage = Component.text("[Click to copy PGN]", NamedTextColor.AQUA)
+                .clickEvent(ClickEvent.copyToClipboard(pgn))
+                .hoverEvent(HoverEvent.showText(Component.text(pgn)));
+
+        if (player != null) {
+            player.sendMessage(pgnMessage);
+        }
+
+        if (opponent != null) {
+            opponent.sendMessage(pgnMessage);
+        }
+
+        this.gameManager.removeGame(game.getUuid());
     }
 }

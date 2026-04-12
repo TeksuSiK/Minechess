@@ -1,6 +1,11 @@
 package pl.teksusik.minechess;
 
+import com.github.bhlangonijr.chesslib.Side;
+import com.github.bhlangonijr.chesslib.game.GameResult;
+import com.github.bhlangonijr.chesslib.game.Termination;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.block.Block;
@@ -48,18 +53,18 @@ public class ChessCommand implements CommandExecutor {
             int scale = args.length > 1 ? Integer.parseInt(args[1]) : 1;
             BlockFace facing = getCardinalDirection(player);
 
-            ChessBoard board = new ChessBoard(target.getLocation(), facing, scale);
-            board.generate();
-            board.spawnPieces();
-
             ChessGame game;
             if (args.length > 2) {
                 long time = Long.parseLong(args[2]);
                 long increment = args.length > 3 ? Long.parseLong(args[3]) : 0;
-                game = new ChessGame(board, Duration.ofSeconds(time), Duration.ofSeconds(increment));
+                game = new ChessGame(target.getLocation(), facing, scale, Duration.ofSeconds(time), Duration.ofSeconds(increment));
             } else {
-                game = new ChessGame(board);
+                game = new ChessGame(target.getLocation(), facing, scale);
             }
+
+            ChessBoard board = game.getChessBoard();
+            board.generate();
+            board.spawnPieces();
 
             this.gameManager.addGame(game);
             game.join(player);
@@ -109,10 +114,24 @@ public class ChessCommand implements CommandExecutor {
             }
 
             ChessGame game = gameOptional.get();
-            if (game.getOpponentUuid(player) != null) {
-                Player opponent = Bukkit.getPlayer(game.getOpponentUuid(player));
-                if (opponent != null) {
-                    opponent.sendMessage(Component.text("Your opponent has left the game!", NamedTextColor.RED));
+
+            if (game.isStarted()) {
+                Side leavingSide = game.getPlayerSide(player);
+                GameResult result = leavingSide == Side.WHITE ? GameResult.BLACK_WON : GameResult.WHITE_WON;
+                game.finish(result, Termination.ABANDONED);
+
+                String pgn = game.exportToPgn();
+                Component pgnMessage = Component.text("[Click to copy PGN]", NamedTextColor.AQUA)
+                        .clickEvent(ClickEvent.copyToClipboard(pgn))
+                        .hoverEvent(HoverEvent.showText(Component.text(pgn)));
+
+                player.sendMessage(pgnMessage);
+                if (game.getOpponentUuid(player) != null) {
+                    Player opponent = Bukkit.getPlayer(game.getOpponentUuid(player));
+                    if (opponent != null) {
+                        opponent.sendMessage(Component.text("Your opponent has left the game!", NamedTextColor.RED));
+                        opponent.sendMessage(pgnMessage);
+                    }
                 }
             }
 

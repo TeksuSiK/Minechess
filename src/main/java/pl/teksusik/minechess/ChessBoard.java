@@ -5,7 +5,6 @@ import com.github.bhlangonijr.chesslib.Piece;
 import com.github.bhlangonijr.chesslib.PieceType;
 import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.Square;
-import com.github.bhlangonijr.chesslib.move.Move;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -17,7 +16,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -30,11 +28,11 @@ public class ChessBoard {
     private final Vector rankDirection;
     private final int scale;
 
-    public ChessBoard(Location origin, BlockFace facing, int scale) {
+    public ChessBoard(Board board, Location origin, BlockFace facing, int scale) {
         Vector rankDirection = faceToVector(facing);
         Vector fileDirection = new Vector(-rankDirection.getZ(), 0, rankDirection.getX());
 
-        this.board = new Board();
+        this.board = board;
         this.pieces = new HashMap<>();
 
         this.origin = origin;
@@ -113,26 +111,7 @@ public class ChessBoard {
         this.board.clear();
     }
 
-    public boolean movePiece(Square from, Square to) {
-        Piece movingPiece = this.board.getPiece(from);
-        if (movingPiece == Piece.NONE)
-            return false;
-
-        // TODO Make promotion configurable
-        Move move;
-        if (movingPiece.getPieceType() == PieceType.PAWN && (rankIndex(to) == 7 || rankIndex(to) == 0)) {
-            Piece promotion = movingPiece.getPieceSide() == Side.WHITE ? Piece.WHITE_QUEEN : Piece.BLACK_QUEEN;
-            move = new Move(from, to, promotion);
-        } else {
-            move = new Move(from, to);
-        }
-
-        if (!this.board.legalMoves().contains(move)) {
-            return false;
-        }
-
-        this.board.doMove(move);
-
+    public void handleMove(Square from, Square to, Piece movingPiece) {
         // En passant
         if (movingPiece.getPieceType() == PieceType.PAWN && this.pieces.get(to) == null && from.getFile() != to.getFile()) {
             Square capturedSquare = squareOf(fileIndex(to), rankIndex(from));
@@ -147,7 +126,7 @@ public class ChessBoard {
 
         ArmorStand moving = this.pieces.remove(from);
         if (moving == null)
-            return false;
+            return;
         this.toLocation(to).ifPresent(location -> {
             location.setYaw(moving.getLocation().getYaw());
             moving.teleport(location);
@@ -175,14 +154,6 @@ public class ChessBoard {
                 this.pieces.put(rookTo, rook);
             }
         }
-
-        return true;
-    }
-
-    public List<Move> getLegalMovesFrom(Square from) {
-        return this.board.legalMoves().stream()
-                .filter(move -> move.getFrom() == from)
-                .toList();
     }
 
     public void highlightSquare(Player player, Square square) {
@@ -212,35 +183,6 @@ public class ChessBoard {
                 player.sendBlockChange(new Location(this.origin.getWorld(), bx, by, bz), material.createBlockData());
             }
         }
-    }
-
-    public boolean isMated() {
-        return this.board.isMated();
-    }
-
-    public boolean isStaleMate() {
-        return this.board.isStaleMate();
-    }
-
-    public boolean isDraw() {
-        return this.board.isDraw();
-    }
-
-    public boolean isKingAttacked() {
-        return this.board.isKingAttacked();
-    }
-
-    public Side getSideToMove() {
-        return this.board.getSideToMove();
-    }
-
-    public Side getPieceSide(Square square) {
-        Piece piece = this.board.getPiece(square);
-        if (piece == Piece.NONE) {
-            return null;
-        }
-
-        return piece.getPieceSide();
     }
 
     public Optional<Square> toSquare(Location location) {
@@ -298,6 +240,10 @@ public class ChessBoard {
 
     public Optional<ArmorStand> getPiece(Square square) {
         return Optional.ofNullable(this.pieces.get(square));
+    }
+
+    public Board getBoard() {
+        return board;
     }
 
     private static Square squareOf(int fileIdx, int rankIdx) {

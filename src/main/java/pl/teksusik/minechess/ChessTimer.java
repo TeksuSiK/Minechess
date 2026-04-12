@@ -1,6 +1,5 @@
 package pl.teksusik.minechess;
 
-
 import com.github.bhlangonijr.chesslib.Side;
 
 import java.time.Duration;
@@ -10,6 +9,7 @@ import java.util.Map;
 
 public class ChessTimer {
     private final Map<Side, Duration> remaining = new HashMap<>();
+    private final Duration initial;
     private final Duration increment;
     private Side running;
     private Instant lastTick;
@@ -17,6 +17,7 @@ public class ChessTimer {
     public ChessTimer(Duration initial, Duration increment) {
         this.remaining.put(Side.WHITE, initial);
         this.remaining.put(Side.BLACK, initial);
+        this.initial = initial;
         this.increment = increment;
         this.running = null;
     }
@@ -68,5 +69,13 @@ public class ChessTimer {
 
     public Side getRunning() {
         return this.running;
+    }
+
+    public Duration getInitial() {
+        return initial;
+    }
+
+    public Duration getIncrement() {
+        return increment;
     }
 }

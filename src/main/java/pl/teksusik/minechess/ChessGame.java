@@ -1,33 +1,69 @@
 package pl.teksusik.minechess;
 
+import com.github.bhlangonijr.chesslib.Board;
+import com.github.bhlangonijr.chesslib.Piece;
+import com.github.bhlangonijr.chesslib.PieceType;
 import com.github.bhlangonijr.chesslib.Side;
+import com.github.bhlangonijr.chesslib.Square;
+import com.github.bhlangonijr.chesslib.game.Event;
+import com.github.bhlangonijr.chesslib.game.Game;
+import com.github.bhlangonijr.chesslib.game.GameResult;
+import com.github.bhlangonijr.chesslib.game.GenericPlayer;
+import com.github.bhlangonijr.chesslib.game.Round;
+import com.github.bhlangonijr.chesslib.game.Termination;
+import com.github.bhlangonijr.chesslib.game.TimeControl;
+import com.github.bhlangonijr.chesslib.move.Move;
+import org.bukkit.Location;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 public class ChessGame {
     private final UUID uuid = UUID.randomUUID();
-    private final ChessBoard board;
+    private final Game game;
+    private final ChessBoard chessBoard;
     private final Map<Side, UUID> players = new HashMap<>();
 
     private boolean started;
 
     private final ChessTimer timer;
 
-    public ChessGame(ChessBoard board) {
-        this.board = board;
-        this.started = false;
-        this.timer = null;
+    public ChessGame(Location origin, BlockFace facing, int scale) {
+        this(origin, facing, scale, null);
     }
 
-    public ChessGame(ChessBoard board, Duration initial, Duration increment) {
-        this.board = board;
+    public ChessGame(Location origin, BlockFace facing, int scale, Duration initial, Duration increment) {
+        this(origin, facing, scale, new ChessTimer(initial, increment));
+    }
+
+    private ChessGame(Location origin, BlockFace facing, int scale, ChessTimer timer) {
+        Event event = new Event();
+        event.setName("Minechess");
+        event.setStartDate(LocalDateTime.now().toString());
+        event.setTimestamp(Instant.now().toEpochMilli());
+
+        if (timer != null) {
+            long seconds = timer.getInitial().toSeconds();
+            long increment = timer.getIncrement().toSeconds();
+            event.setTimeControl(TimeControl.parseFromString(seconds + "+" + increment));
+        }
+
+        Round round = new Round(event);
+        round.setNumber(1);
+
+        this.game = new Game(this.uuid.toString(), round);
+        this.game.setBoard(new Board());
+        this.chessBoard = new ChessBoard(this.game.getBoard(), origin, facing, scale);
         this.started = false;
-        this.timer = new ChessTimer(initial, increment);
+        this.timer = timer;
     }
 
     public boolean join(Player player) {
@@ -38,11 +74,13 @@ public class ChessGame {
 
         if (!this.players.containsKey(Side.WHITE)) {
             this.players.put(Side.WHITE, uuid);
+            this.game.setWhitePlayer(new GenericPlayer(null, player.getName()));
             return true;
         }
 
         if (!this.players.containsKey(Side.BLACK)) {
             this.players.put(Side.BLACK, uuid);
+            this.game.setBlackPlayer(new GenericPlayer(null, player.getName()));
             this.started = true;
             return true;
         }
@@ -50,12 +88,44 @@ public class ChessGame {
         return false;
     }
 
+    public void finish(GameResult result, Termination termination) {
+        this.game.setResult(result);
+        this.game.setTermination(termination);
+    }
+
+    public boolean movePiece(Square from, Square to) {
+        Board board = this.chessBoard.getBoard();
+        Piece movingPiece = board.getPiece(from);
+        if (movingPiece == Piece.NONE) {
+            return false;
+        }
+
+        // TODO Make promotion configurable
+        Move move;
+        if (movingPiece.getPieceType() == PieceType.PAWN && (rankIndex(to) == 7 || rankIndex(to) == 0)) {
+            Piece promotion = movingPiece.getPieceSide() == Side.WHITE ? Piece.WHITE_QUEEN : Piece.BLACK_QUEEN;
+            move = new Move(from, to, promotion);
+        } else {
+            move = new Move(from, to);
+        }
+
+        if (!this.game.getBoard().legalMoves().contains(move)) {
+            return false;
+        }
+
+        board.doMove(move);
+        this.game.getHalfMoves().add(move);
+
+        this.chessBoard.handleMove(from, to, movingPiece);
+        return true;
+    }
+
     public boolean isPlayer(Player player) {
         return this.players.containsValue(player.getUniqueId());
     }
 
     public boolean isPlayerTurn(Player player) {
-        Side side = this.board.getSideToMove();
+        Side side = this.getSideToMove();
         UUID current = this.players.get(side);
         return current != null && current.equals(player.getUniqueId());
     }
@@ -82,12 +152,51 @@ public class ChessGame {
         return this.players.get(opponent);
     }
 
+    public List<Move> getLegalMovesFrom(Square from) {
+        return this.game.getBoard().legalMoves().stream()
+                .filter(move -> move.getFrom() == from)
+                .toList();
+    }
+
+    public boolean isMated() {
+        return this.game.getBoard().isMated();
+    }
+
+    public boolean isStaleMate() {
+        return this.game.getBoard().isStaleMate();
+    }
+
+    public boolean isDraw() {
+        return this.game.getBoard().isDraw();
+    }
+
+    public boolean isKingAttacked() {
+        return this.game.getBoard().isKingAttacked();
+    }
+
+    public Side getSideToMove() {
+        return this.game.getBoard().getSideToMove();
+    }
+
+    public Side getPieceSide(Square square) {
+        Piece piece = this.game.getBoard().getPiece(square);
+        if (piece == Piece.NONE) {
+            return null;
+        }
+
+        return piece.getPieceSide();
+    }
+
+    public String exportToPgn() {
+        return this.game.toPgn(true, true);
+    }
+
     public UUID getUuid() {
         return uuid;
     }
 
-    public ChessBoard getBoard() {
-        return board;
+    public ChessBoard getChessBoard() {
+        return chessBoard;
     }
 
     public Map<Side, UUID> getPlayers() {
@@ -100,5 +209,15 @@ public class ChessGame {
 
     public Optional<ChessTimer> getTimer() {
         return Optional.ofNullable(this.timer);
+    }
+
+    private static int fileIndex(Square sq) {
+        char f = sq.value().charAt(0);
+        return f - 'A';
+    }
+
+    private static int rankIndex(Square sq) {
+        char r = sq.value().charAt(1);
+        return r - '1';
     }
 }

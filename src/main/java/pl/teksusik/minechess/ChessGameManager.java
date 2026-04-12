@@ -1,6 +1,8 @@
 package pl.teksusik.minechess;
 
 import com.github.bhlangonijr.chesslib.Side;
+import com.github.bhlangonijr.chesslib.game.GameResult;
+import com.github.bhlangonijr.chesslib.game.Termination;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -38,16 +40,26 @@ public class ChessGameManager {
                 if (running != null && timer.isExpired(running)) {
                     timer.stop();
 
+                    GameResult result = running == Side.WHITE ? GameResult.BLACK_WON : GameResult.WHITE_WON;
+                    game.finish(result, Termination.TIME_FORFEIT);
+
+                    String pgn = game.exportToPgn();
+                    Component pgnMessage = Component.text("[Click to copy PGN]", NamedTextColor.AQUA)
+                            .clickEvent(net.kyori.adventure.text.event.ClickEvent.copyToClipboard(pgn))
+                            .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(Component.text(pgn)));
+
                     Side winningSide = running == Side.WHITE ? Side.BLACK : Side.WHITE;
                     Player loser = Bukkit.getPlayer(game.getPlayerUuid(running));
                     Player winner = Bukkit.getPlayer(game.getPlayerUuid(winningSide));
 
                     if (loser != null) {
                         loser.sendMessage(Component.text("Time's up! You lose!", NamedTextColor.RED));
+                        loser.sendMessage(pgnMessage);
                     }
 
                     if (winner != null) {
                         winner.sendMessage(Component.text("Opponent ran out of time! You win!", NamedTextColor.GREEN));
+                        winner.sendMessage(pgnMessage);
                     }
 
                     this.removeGame(game.getUuid());
@@ -82,13 +94,13 @@ public class ChessGameManager {
         ChessGame game = this.games.remove(uuid);
         if (game != null) {
             game.getTimer().ifPresent(ChessTimer::stop);
-            game.getBoard().clear();
+            game.getChessBoard().clear();
         }
     }
 
     public Optional<ChessGame> findGameByLocation(Location location) {
         return this.games.values().stream()
-                .filter(game -> game.getBoard().toSquare(location).isPresent())
+                .filter(game -> game.getChessBoard().toSquare(location).isPresent())
                 .findFirst();
     }
 
