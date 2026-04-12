@@ -8,30 +8,45 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 
-public class TestCommand implements CommandExecutor {
-    private final BoardRepository repository;
+public class ChessCommand implements CommandExecutor {
+    private final MinechessPlugin plugin;
 
-    public TestCommand(BoardRepository repository) {
-        this.repository = repository;
+    public ChessCommand(MinechessPlugin plugin) {
+        this.plugin = plugin;
     }
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
         Player player = (Player) sender;
 
+        if ("clear".equalsIgnoreCase(args[0]) && this.plugin.getCurrentChessBoard() != null) {
+            this.plugin.getCurrentChessBoard().clear();
+            this.plugin.setCurrentChessBoard(null);
+            return true;
+        }
+
+        if (this.plugin.getCurrentChessBoard() != null) {
+            return true;
+        }
+
         Block target = player.getTargetBlockExact(5);
         if (target == null) {
             return true;
         }
 
-        int scale = args.length > 0 ? Integer.parseInt(args[0]) : 1;
+        int scale;
+        try {
+            scale = Integer.parseInt(args[0]);
+        } catch (NumberFormatException ignored) {
+            return true;
+        }
         BlockFace facing = getCardinalDirection(player);
 
         ChessBoard board = new ChessBoard(target.getLocation(), facing, scale);
         board.generate();
         board.spawnPieces();
 
-        this.repository.setCurrentBoard(board);
+        this.plugin.setCurrentChessBoard(board);
 
         return true;
     }

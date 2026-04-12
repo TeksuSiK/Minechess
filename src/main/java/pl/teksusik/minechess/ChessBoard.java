@@ -2,8 +2,10 @@ package pl.teksusik.minechess;
 
 import com.github.bhlangonijr.chesslib.Board;
 import com.github.bhlangonijr.chesslib.Piece;
+import com.github.bhlangonijr.chesslib.PieceType;
 import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.Square;
+import com.github.bhlangonijr.chesslib.move.Move;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -11,15 +13,17 @@ import org.bukkit.World;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 public class ChessBoard {
     private final Board board;
-    private Map<Square, ArmorStand> pieces;
+    private final Map<Square, ArmorStand> pieces;
 
     private final Location origin;
     private final Vector fileDirection;
@@ -28,7 +32,7 @@ public class ChessBoard {
 
     public ChessBoard(Location origin, BlockFace facing, int scale) {
         Vector rankDirection = faceToVector(facing);
-        Vector fileDirection = rankDirection.clone().crossProduct(new Vector(0, 1, 0));
+        Vector fileDirection = new Vector(-rankDirection.getZ(), 0, rankDirection.getX());
 
         this.board = new Board();
         this.pieces = new HashMap<>();
@@ -109,6 +113,122 @@ public class ChessBoard {
         this.board.clear();
     }
 
+    public boolean movePiece(Square from, Square to) {
+        Piece movingPiece = this.board.getPiece(from);
+        if (movingPiece == Piece.NONE)
+            return false;
+
+        Move move;
+        if (movingPiece.getPieceType() == PieceType.PAWN && (rankIndex(to) == 7 || rankIndex(to) == 0)) {
+            Piece promotion = movingPiece.getPieceSide() == Side.WHITE ? Piece.WHITE_QUEEN : Piece.BLACK_QUEEN;
+            move = new Move(from, to, promotion);
+        } else {
+            move = new Move(from, to);
+        }
+
+        if (!this.board.legalMoves().contains(move)) {
+            return false;
+        }
+
+        this.board.doMove(move);
+
+        // En passant
+        if (movingPiece.getPieceType() == PieceType.PAWN && this.pieces.get(to) == null && from.getFile() != to.getFile()) {
+            Square capturedSquare = squareOf(fileIndex(to), rankIndex(from));
+            ArmorStand enPassant = this.pieces.remove(capturedSquare);
+            if (enPassant != null)
+                enPassant.remove();
+        }
+
+        ArmorStand captured = this.pieces.remove(to);
+        if (captured != null)
+            captured.remove();
+
+        ArmorStand moving = this.pieces.remove(from);
+        if (moving == null)
+            return false;
+        this.toLocation(to).ifPresent(location -> {
+            location.setYaw(moving.getLocation().getYaw());
+            moving.teleport(location);
+        });
+        this.pieces.put(to, moving);
+
+        // Promotion
+        if (movingPiece.getPieceType() == PieceType.PAWN && (rankIndex(to) == 7 || rankIndex(to) == 0)) {
+            Piece promoted = this.board.getPiece(to);
+            moving.customName(Component.text(formatName(promoted)));
+        }
+
+        // Castling
+        if (movingPiece.getPieceType() == PieceType.KING && Math.abs(fileIndex(from) - fileIndex(to)) == 2) {
+            boolean kingSide = fileIndex(to) > fileIndex(from);
+            Square rookFrom = squareOf(kingSide ? 7 : 0, rankIndex(from));
+            Square rookTo = squareOf(kingSide ? 5 : 3, rankIndex(from));
+
+            ArmorStand rook = this.pieces.remove(rookFrom);
+            if (rook != null) {
+                this.toLocation(rookTo).ifPresent(location -> {
+                    location.setYaw(rook.getLocation().getYaw());
+                    rook.teleport(location);
+                });
+                this.pieces.put(rookTo, rook);
+            }
+        }
+
+        return true;
+    }
+
+    public List<Move> getLegalMovesFrom(Square from) {
+        return this.board.legalMoves().stream()
+                .filter(move -> move.getFrom() == from)
+                .toList();
+    }
+
+    public void highlightSquare(Player player, Square square) {
+        this.sendSquareBlockChange(player, square, ChessConfig.TILE_HIGHLIGHT);
+    }
+
+    public void unhighlightSquare(Player player, Square square) {
+        int fileIdx = fileIndex(square);
+        int rankIdx = rankIndex(square);
+        boolean isLight = (fileIdx + rankIdx) % 2 != 0;
+        sendSquareBlockChange(player, square, isLight ? ChessConfig.TILE_WHITE : ChessConfig.TILE_BLACK);
+    }
+
+    private void sendSquareBlockChange(Player player, Square square, Material material) {
+        int fileIdx = fileIndex(square);
+        int rankIdx = rankIndex(square);
+
+        for (int df = 0; df < this.scale; df++) {
+            for (int dr = 0; dr < this.scale; dr++) {
+                int blockFile = fileIdx * this.scale + df;
+                int blockRank = rankIdx * this.scale + dr;
+
+                int bx = this.origin.getBlockX() + (int) (this.fileDirection.getX() * blockFile + this.rankDirection.getX() * blockRank);
+                int bz = this.origin.getBlockZ() + (int) (this.fileDirection.getZ() * blockFile + this.rankDirection.getZ() * blockRank);
+                int by = this.origin.getBlockY();
+
+                player.sendBlockChange(new Location(this.origin.getWorld(), bx, by, bz), material.createBlockData());
+            }
+        }
+    }
+
+    public boolean isMated() {
+        return this.board.isMated();
+    }
+
+    public boolean isStaleMate() {
+        return this.board.isStaleMate();
+    }
+
+    public boolean isDraw() {
+        return this.board.isDraw();
+    }
+
+    public boolean isKingAttacked() {
+        return this.board.isKingAttacked();
+    }
+
     public Optional<Square> toSquare(Location location) {
         int dx = location.getBlockX() - this.origin.getBlockX();
         int dz = location.getBlockZ() - this.origin.getBlockZ();
@@ -136,13 +256,23 @@ public class ChessBoard {
         int rankIdx = rankIndex(square);
         if (fileIdx < 0 || rankIdx < 0) return Optional.empty();
 
-        double centreOffset = this.scale / 2.0;
+        int fdx = (int) this.fileDirection.getX();
+        int fdz = (int) this.fileDirection.getZ();
+        int rdx = (int) this.rankDirection.getX();
+        int rdz = (int) this.rankDirection.getZ();
 
-        double fx = (fileIdx * this.scale + centreOffset);
-        double fr = (rankIdx * this.scale + centreOffset);
+        int startFile = fileIdx * this.scale;
+        int startRank = rankIdx * this.scale;
+        int endFile = startFile + this.scale - 1;
+        int endRank = startRank + this.scale - 1;
 
-        double wx = this.origin.getBlockX() + this.fileDirection.getX() * fx + this.rankDirection.getX() * fr;
-        double wz = this.origin.getBlockZ() + this.fileDirection.getZ() * fx + this.rankDirection.getZ() * fr;
+        int bx1 = this.origin.getBlockX() + fdx * startFile + rdx * startRank;
+        int bz1 = this.origin.getBlockZ() + fdz * startFile + rdz * startRank;
+        int bx2 = this.origin.getBlockX() + fdx * endFile + rdx * endRank;
+        int bz2 = this.origin.getBlockZ() + fdz * endFile + rdz * endRank;
+
+        double wx = (bx1 + bx2) / 2.0 + 0.5;
+        double wz = (bz1 + bz2) / 2.0 + 0.5;
         double wy = this.origin.getBlockY() + 1;
 
         return Optional.of(new Location(this.origin.getWorld(), wx, wy, wz));
