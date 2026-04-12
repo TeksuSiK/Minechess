@@ -33,12 +33,15 @@ public class ChessGameController implements Listener {
 
     @EventHandler
     public void onPlayerClick(PlayerInteractEvent event) {
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK)
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) {
             return;
-        if (event.getHand() != EquipmentSlot.HAND)
+        }
+        if (event.getHand() != EquipmentSlot.HAND) {
             return;
-        if (event.getClickedBlock() == null)
+        }
+        if (event.getClickedBlock() == null) {
             return;
+        }
 
         Player player = event.getPlayer();
 
@@ -88,12 +91,11 @@ public class ChessGameController implements Listener {
                 }
                 this.highlighted.put(uuid, squares);
             });
-
         } else {
             List<Square> squares = this.highlighted.remove(uuid);
             if (squares != null) {
-                for (Square sq : squares) {
-                    chessBoard.unhighlightSquare(player, sq);
+                for (Square square : squares) {
+                    chessBoard.unhighlightSquare(player, square);
                 }
             }
 
@@ -103,6 +105,8 @@ public class ChessGameController implements Listener {
             }
 
             if (chessBoard.movePiece(selected, clicked)) {
+                game.getTimer().ifPresent(ChessTimer::switchSide);
+
                 Player opponent = Bukkit.getPlayer(game.getOpponentUuid(player));
                 if (opponent == null) {
                     return;

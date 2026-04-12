@@ -11,12 +11,15 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 
+import java.time.Duration;
 import java.util.Optional;
 
 public class ChessCommand implements CommandExecutor {
+    private final MinechessPlugin plugin;
     private final ChessGameManager gameManager;
 
-    public ChessCommand(ChessGameManager gameManager) {
+    public ChessCommand(MinechessPlugin plugin, ChessGameManager gameManager) {
+        this.plugin = plugin;
         this.gameManager = gameManager;
     }
 
@@ -31,6 +34,11 @@ public class ChessCommand implements CommandExecutor {
         }
 
         if ("create".equalsIgnoreCase(args[0])) {
+            if (this.gameManager.findGameByPlayer(player).isPresent()) {
+                player.sendMessage(Component.text("You are already in a game! Use /chess leave first.", NamedTextColor.RED));
+                return true;
+            }
+
             Block target = player.getTargetBlockExact(5);
             if (target == null) {
                 player.sendMessage(Component.text("You are not looking at any block!", NamedTextColor.RED));
@@ -44,13 +52,27 @@ public class ChessCommand implements CommandExecutor {
             board.generate();
             board.spawnPieces();
 
-            ChessGame game = this.gameManager.createGame(board);
+            ChessGame game;
+            if (args.length > 2) {
+                long time = Long.parseLong(args[2]);
+                long increment = args.length > 3 ? Long.parseLong(args[3]) : 0;
+                game = new ChessGame(board, Duration.ofSeconds(time), Duration.ofSeconds(increment));
+            } else {
+                game = new ChessGame(board);
+            }
+
+            this.gameManager.addGame(game);
             game.join(player);
 
             player.sendMessage(Component.text("Game created! You are playing as white.",  NamedTextColor.GREEN));
         }
 
         if ("join".equalsIgnoreCase(args[0])) {
+            if (this.gameManager.findGameByPlayer(player).isPresent()) {
+                player.sendMessage(Component.text("You are already in a game! Use /chess leave first.", NamedTextColor.RED));
+                return true;
+            }
+
             Block target = player.getTargetBlockExact(5);
             if (target == null) {
                 player.sendMessage(Component.text("You are not looking at a chessboard!", NamedTextColor.RED));
@@ -67,6 +89,7 @@ public class ChessCommand implements CommandExecutor {
             if (game.join(player)) {
                 player.sendMessage(Component.text("Joined as " + game.getPlayerSide(player), NamedTextColor.GREEN));
                 if (game.isStarted()) {
+                    this.gameManager.startTimer(game);
                     player.sendMessage(Component.text("Game started! White moves first.", NamedTextColor.GREEN));
                     Player opponent = Bukkit.getPlayer(game.getOpponentUuid(player));
                     if (opponent != null) {

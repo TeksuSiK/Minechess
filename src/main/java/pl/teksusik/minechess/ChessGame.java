@@ -3,21 +3,31 @@ package pl.teksusik.minechess;
 import com.github.bhlangonijr.chesslib.Side;
 import org.bukkit.entity.Player;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 public class ChessGame {
-    private final UUID uuid;
+    private final UUID uuid = UUID.randomUUID();
     private final ChessBoard board;
-    private final Map<Side, UUID> players;
+    private final Map<Side, UUID> players = new HashMap<>();
+
     private boolean started;
 
+    private final ChessTimer timer;
+
     public ChessGame(ChessBoard board) {
-        this.uuid = UUID.randomUUID();
         this.board = board;
-        this.players = new HashMap<>();
         this.started = false;
+        this.timer = null;
+    }
+
+    public ChessGame(ChessBoard board, Duration initial, Duration increment) {
+        this.board = board;
+        this.started = false;
+        this.timer = new ChessTimer(initial, increment);
     }
 
     public boolean join(Player player) {
@@ -80,7 +90,15 @@ public class ChessGame {
         return board;
     }
 
+    public Map<Side, UUID> getPlayers() {
+        return this.players;
+    }
+
     public boolean isStarted() {
         return started;
+    }
+
+    public Optional<ChessTimer> getTimer() {
+        return Optional.ofNullable(this.timer);
     }
 }
