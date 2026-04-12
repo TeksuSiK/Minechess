@@ -8,6 +8,7 @@ import com.github.bhlangonijr.chesslib.Square;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
 import org.bukkit.World;
@@ -115,9 +116,10 @@ public class ChessBoard {
 
     public void handleMove(Square from, Square to, Piece movingPiece) {
         boolean isCapture = this.pieces.get(to) != null;
+        boolean isEnPassant = movingPiece.getPieceType() == PieceType.PAWN && !isCapture && from.getFile() != to.getFile();
 
         // En passant
-        if (movingPiece.getPieceType() == PieceType.PAWN && this.pieces.get(to) == null && from.getFile() != to.getFile()) {
+        if (isEnPassant) {
             Square capturedSquare = squareOf(fileIndex(to), rankIndex(from));
             ArmorStand enPassant = this.pieces.remove(capturedSquare);
             if (enPassant != null)
@@ -159,8 +161,9 @@ public class ChessBoard {
             }
         }
 
-        if (isCapture) {
+        if (isCapture || isEnPassant) {
             this.playCaptureSound(to);
+            this.playCaptureParticles(to);
         } else {
             this.playMoveSound(to);
         }
@@ -216,6 +219,13 @@ public class ChessBoard {
     public void playCheckmateSound(Square square) {
         this.toLocation(square).ifPresent(location -> {
             location.getWorld().playSound(location, Sound.UI_TOAST_CHALLENGE_COMPLETE, SoundCategory.MASTER, 1.0f, 1.0f);
+        });
+    }
+
+    public void playCaptureParticles(Square square) {
+        this.toLocation(square).ifPresent(location -> {
+            location.getWorld().spawnParticle(Particle.SMOKE, location, 20, 0.3, 0.3, 0.3, 0.02);
+            location.getWorld().spawnParticle(Particle.CRIT, location, 15, 0.3, 0.5, 0.3, 0.1);
         });
     }
 
