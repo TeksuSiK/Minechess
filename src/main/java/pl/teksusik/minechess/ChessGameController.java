@@ -115,6 +115,8 @@ public class ChessGameController implements Listener {
                 Player opponent = Bukkit.getPlayer(chessGame.getOpponentUuid(player));
 
                 if (chessGame.isMated()) {
+                    chessGame.getChessBoard().playCheckmateSound(clicked);
+
                     player.sendMessage(Component.text("Checkmate! You win!", NamedTextColor.GREEN));
                     if (opponent != null) {
                         opponent.sendMessage(Component.text("Checkmate! You lose!", NamedTextColor.RED));
@@ -141,6 +143,8 @@ public class ChessGameController implements Listener {
                     chessGame.finish(GameResult.DRAW, Termination.NORMAL);
                     this.endGame(chessGame, player, opponent);
                 } else if (chessGame.isKingAttacked()) {
+                    chessGame.getChessBoard().playCheckSound(clicked);
+
                     if (opponent != null) {
                         opponent.sendMessage(Component.text("Check!", NamedTextColor.YELLOW));
                     }

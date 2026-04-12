@@ -8,6 +8,8 @@ import com.github.bhlangonijr.chesslib.Square;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Sound;
+import org.bukkit.SoundCategory;
 import org.bukkit.World;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.ArmorStand;
@@ -112,6 +114,8 @@ public class ChessBoard {
     }
 
     public void handleMove(Square from, Square to, Piece movingPiece) {
+        boolean isCapture = this.pieces.get(to) != null;
+
         // En passant
         if (movingPiece.getPieceType() == PieceType.PAWN && this.pieces.get(to) == null && from.getFile() != to.getFile()) {
             Square capturedSquare = squareOf(fileIndex(to), rankIndex(from));
@@ -154,6 +158,12 @@ public class ChessBoard {
                 this.pieces.put(rookTo, rook);
             }
         }
+
+        if (isCapture) {
+            this.playCaptureSound(to);
+        } else {
+            this.playMoveSound(to);
+        }
     }
 
     public void highlightSquare(Player player, Square square) {
@@ -183,6 +193,30 @@ public class ChessBoard {
                 player.sendBlockChange(new Location(this.origin.getWorld(), bx, by, bz), material.createBlockData());
             }
         }
+    }
+
+    public void playMoveSound(Square square) {
+        this.toLocation(square).ifPresent(location -> {
+            location.getWorld().playSound(location, Sound.BLOCK_WOOD_PLACE, SoundCategory.MASTER, 1.0f, 1.0f);
+        });
+    }
+
+    public void playCaptureSound(Square square) {
+        this.toLocation(square).ifPresent(location -> {
+            location.getWorld().playSound(location, Sound.ENTITY_ITEM_BREAK, SoundCategory.MASTER, 1.0f, 1.2f);
+        });
+    }
+
+    public void playCheckSound(Square square) {
+        this.toLocation(square).ifPresent(location -> {
+            location.getWorld().playSound(location, Sound.BLOCK_ANVIL_LAND, SoundCategory.MASTER, 0.5f, 2.0f);
+        });
+    }
+
+    public void playCheckmateSound(Square square) {
+        this.toLocation(square).ifPresent(location -> {
+            location.getWorld().playSound(location, Sound.UI_TOAST_CHALLENGE_COMPLETE, SoundCategory.MASTER, 1.0f, 1.0f);
+        });
     }
 
     public Optional<Square> toSquare(Location location) {
