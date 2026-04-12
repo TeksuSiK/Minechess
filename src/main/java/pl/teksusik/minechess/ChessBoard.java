@@ -31,6 +31,9 @@ public class ChessBoard {
     private final Vector rankDirection;
     private final int scale;
 
+    private Square lastMoveFrom;
+    private Square lastMoveTo;
+
     public ChessBoard(Board board, Location origin, BlockFace facing, int scale) {
         Vector rankDirection = faceToVector(facing);
         Vector fileDirection = new Vector(-rankDirection.getZ(), 0, rankDirection.getX());
@@ -196,6 +199,29 @@ public class ChessBoard {
                 player.sendBlockChange(new Location(this.origin.getWorld(), bx, by, bz), material.createBlockData());
             }
         }
+    }
+
+    public void highlightLastMove(Player player) {
+        if (this.lastMoveFrom != null) {
+            this.sendSquareBlockChange(player, this.lastMoveFrom, ChessConfig.TILE_LAST_MOVE);
+        }
+        if (this.lastMoveTo != null) {
+            this.sendSquareBlockChange(player, this.lastMoveTo, ChessConfig.TILE_LAST_MOVE);
+        }
+    }
+
+    public void unhighlightLastMove(Player player) {
+        if (this.lastMoveFrom != null) {
+            this.unhighlightSquare(player, this.lastMoveFrom);
+        }
+        if (this.lastMoveTo != null) {
+            this.unhighlightSquare(player, this.lastMoveTo);
+        }
+    }
+
+    public void setLastMove(Square from, Square to) {
+        this.lastMoveFrom = from;
+        this.lastMoveTo = to;
     }
 
     public void playMoveSound(Square square) {

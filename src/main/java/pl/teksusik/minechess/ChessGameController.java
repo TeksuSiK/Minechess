@@ -114,6 +114,19 @@ public class ChessGameController implements Listener {
 
                 Player opponent = Bukkit.getPlayer(chessGame.getOpponentUuid(player));
 
+                this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
+                    chessBoard.unhighlightLastMove(player);
+                    if (opponent != null) {
+                        chessBoard.unhighlightLastMove(opponent);
+                    }
+
+                    chessBoard.setLastMove(selected, clicked);
+                    chessBoard.highlightLastMove(player);
+                    if (opponent != null) {
+                        chessBoard.highlightLastMove(opponent);
+                    }
+                });
+
                 if (chessGame.isMated()) {
                     chessGame.getChessBoard().playCheckmateSound(clicked);
 
