@@ -1,5 +1,8 @@
 package pl.teksusik.minechess;
 
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.command.Command;
@@ -8,45 +11,91 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 
-public class ChessCommand implements CommandExecutor {
-    private final MinechessPlugin plugin;
+import java.util.Optional;
 
-    public ChessCommand(MinechessPlugin plugin) {
-        this.plugin = plugin;
+public class ChessCommand implements CommandExecutor {
+    private final ChessGameManager gameManager;
+
+    public ChessCommand(ChessGameManager gameManager) {
+        this.gameManager = gameManager;
     }
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
-        Player player = (Player) sender;
-
-        if ("clear".equalsIgnoreCase(args[0]) && this.plugin.getCurrentChessBoard() != null) {
-            this.plugin.getCurrentChessBoard().clear();
-            this.plugin.setCurrentChessBoard(null);
+        if (!(sender instanceof Player player)) {
             return true;
         }
 
-        if (this.plugin.getCurrentChessBoard() != null) {
+        if (args.length == 0) {
             return true;
         }
 
-        Block target = player.getTargetBlockExact(5);
-        if (target == null) {
-            return true;
+        if ("create".equalsIgnoreCase(args[0])) {
+            Block target = player.getTargetBlockExact(5);
+            if (target == null) {
+                player.sendMessage(Component.text("You are not looking at any block!", NamedTextColor.RED));
+                return true;
+            }
+
+            int scale = args.length > 1 ? Integer.parseInt(args[1]) : 1;
+            BlockFace facing = getCardinalDirection(player);
+
+            ChessBoard board = new ChessBoard(target.getLocation(), facing, scale);
+            board.generate();
+            board.spawnPieces();
+
+            ChessGame game = this.gameManager.createGame(board);
+            game.join(player);
+
+            player.sendMessage(Component.text("Game created! You are playing as white.",  NamedTextColor.GREEN));
         }
 
-        int scale;
-        try {
-            scale = Integer.parseInt(args[0]);
-        } catch (NumberFormatException ignored) {
-            return true;
+        if ("join".equalsIgnoreCase(args[0])) {
+            Block target = player.getTargetBlockExact(5);
+            if (target == null) {
+                player.sendMessage(Component.text("You are not looking at a chessboard!", NamedTextColor.RED));
+                return true;
+            }
+
+            Optional<ChessGame> gameOptional = this.gameManager.findGameByLocation(target.getLocation());
+            if (gameOptional.isEmpty()) {
+                player.sendMessage(Component.text("You are not looking at a chessboard!", NamedTextColor.RED));
+                return true;
+            }
+
+            ChessGame game = gameOptional.get();
+            if (game.join(player)) {
+                player.sendMessage(Component.text("Joined as " + game.getPlayerSide(player), NamedTextColor.GREEN));
+                if (game.isStarted()) {
+                    player.sendMessage(Component.text("Game started! White moves first.", NamedTextColor.GREEN));
+                    Player opponent = Bukkit.getPlayer(game.getOpponentUuid(player));
+                    if (opponent != null) {
+                        opponent.sendMessage(Component.text("Game started! White moves first.", NamedTextColor.GREEN));
+                    }
+                }
+            } else {
+                player.sendMessage(Component.text("Game is full!", NamedTextColor.RED));
+            }
         }
-        BlockFace facing = getCardinalDirection(player);
 
-        ChessBoard board = new ChessBoard(target.getLocation(), facing, scale);
-        board.generate();
-        board.spawnPieces();
+        if ("leave".equalsIgnoreCase(args[0])) {
+            Optional<ChessGame> gameOptional = this.gameManager.findGameByPlayer(player);
+            if (gameOptional.isEmpty()) {
+                player.sendMessage(Component.text("You are not in any game!", NamedTextColor.RED));
+                return true;
+            }
 
-        this.plugin.setCurrentChessBoard(board);
+            ChessGame game = gameOptional.get();
+            if (game.getOpponentUuid(player) != null) {
+                Player opponent = Bukkit.getPlayer(game.getOpponentUuid(player));
+                if (opponent != null) {
+                    opponent.sendMessage(Component.text("Your opponent has left the game!", NamedTextColor.RED));
+                }
+            }
+
+            this.gameManager.removeGame(game.getUuid());
+            player.sendMessage(Component.text("You have left the game.", NamedTextColor.GRAY));
+        }
 
         return true;
     }

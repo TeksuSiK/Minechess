@@ -3,6 +3,8 @@ package pl.teksusik.minechess;
 import com.github.bhlangonijr.chesslib.Square;
 import com.github.bhlangonijr.chesslib.move.Move;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -11,17 +13,22 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 public class ChessGameController implements Listener {
     private final MinechessPlugin plugin;
+    private final ChessGameManager gameManager;
 
-    private Square selected;
-    private final List<Square> highlightedSquares = new ArrayList<>();
+    private final Map<UUID, Square> selected = new HashMap<>();
+    private final Map<UUID, List<Square>> highlighted = new HashMap<>();
 
-    public ChessGameController(MinechessPlugin plugin) {
+    public ChessGameController(MinechessPlugin plugin, ChessGameManager gameManager) {
         this.plugin = plugin;
+        this.gameManager = gameManager;
     }
 
     @EventHandler
@@ -34,63 +41,91 @@ public class ChessGameController implements Listener {
             return;
 
         Player player = event.getPlayer();
-        ChessBoard chessBoard = this.plugin.getCurrentChessBoard();
-        if (chessBoard == null)
-            return;
 
-        Optional<Square> squareOpt = chessBoard.toSquare(event.getClickedBlock().getLocation());
-        if (squareOpt.isEmpty())
+        Optional<ChessGame> gameOptional = this.gameManager.findGameByLocation(event.getClickedBlock().getLocation());
+        if (gameOptional.isEmpty()) {
             return;
+        }
+
+        ChessGame game = gameOptional.get();
+        ChessBoard chessBoard = game.getBoard();
+        Square clicked = chessBoard.toSquare(event.getClickedBlock().getLocation()).get();
+
+        if (!game.isPlayer(player)) {
+            player.sendMessage(Component.text("You are not a participant of this game!", NamedTextColor.RED));
+            return;
+        }
+
+        if (!game.isStarted()) {
+            player.sendMessage(Component.text("Waiting for another player...", NamedTextColor.GRAY));
+            return;
+        }
+
+        if (!game.isPlayerTurn(player)) {
+            player.sendMessage(Component.text("It's not your turn!", NamedTextColor.RED));
+            return;
+        }
 
         event.setCancelled(true);
 
-        Square clicked = squareOpt.get();
+        UUID uuid = player.getUniqueId();
+        Square selected = this.selected.get(uuid);
 
-        if (this.selected == null) {
-            if (chessBoard.getPiece(clicked).isEmpty()) {
-                return;
-            }
+        if (selected == null) {
+            if (chessBoard.getPiece(clicked).isEmpty()) return;
+            if (game.getPlayerSide(player) != chessBoard.getPieceSide(clicked)) return;
 
-            this.selected = clicked;
+            this.selected.put(uuid, clicked);
 
             this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
+                List<Square> squares = new ArrayList<>();
                 chessBoard.highlightSquare(player, clicked);
-                this.highlightedSquares.add(clicked);
+                squares.add(clicked);
 
-                List<Move> legalMoves = chessBoard.getLegalMovesFrom(clicked);
-                for (Move move : legalMoves) {
-                    Square target = move.getTo();
-                    chessBoard.highlightSquare(player, target);
-                    this.highlightedSquares.add(target);
+                for (Move move : chessBoard.getLegalMovesFrom(clicked)) {
+                    chessBoard.highlightSquare(player, move.getTo());
+                    squares.add(move.getTo());
                 }
+                this.highlighted.put(uuid, squares);
             });
 
         } else {
-            for (Square square : this.highlightedSquares) {
-                chessBoard.unhighlightSquare(player, square);
+            List<Square> squares = this.highlighted.remove(uuid);
+            if (squares != null) {
+                for (Square sq : squares) {
+                    chessBoard.unhighlightSquare(player, sq);
+                }
             }
-            this.highlightedSquares.clear();
 
-            if (this.selected.equals(clicked)) {
-                this.selected = null;
+            if (selected.equals(clicked)) {
+                this.selected.remove(uuid);
                 return;
             }
 
-            if (chessBoard.movePiece(this.selected, clicked)) {
+            if (chessBoard.movePiece(selected, clicked)) {
+                Player opponent = Bukkit.getPlayer(game.getOpponentUuid(player));
+                if (opponent == null) {
+                    return;
+                }
+
                 if (chessBoard.isMated()) {
-                    player.sendMessage(Component.text("Checkmate"));
-                    chessBoard.clear();
+                    player.sendMessage(Component.text("Checkmate! You win!", NamedTextColor.GREEN));
+                    opponent.sendMessage(Component.text("Checkmate! You lose!", NamedTextColor.RED));
+                    this.gameManager.removeGame(game.getUuid());
                 } else if (chessBoard.isStaleMate()) {
-                    player.sendMessage(Component.text("Stalemate"));
-                    chessBoard.clear();
+                    player.sendMessage(Component.text("Stalemate! It's a draw!", NamedTextColor.GRAY));
+                    opponent.sendMessage(Component.text("Stalemate! It's a draw!", NamedTextColor.GRAY));
+                    this.gameManager.removeGame(game.getUuid());
                 } else if (chessBoard.isDraw()) {
-                    player.sendMessage(Component.text("Draw"));
-                    chessBoard.clear();
+                    player.sendMessage(Component.text("Draw!", NamedTextColor.GRAY));
+                    opponent.sendMessage(Component.text("Draw!", NamedTextColor.GRAY));
+                    this.gameManager.removeGame(game.getUuid());
                 } else if (chessBoard.isKingAttacked()) {
-                    player.sendMessage(Component.text("Check"));
+                    opponent.sendMessage(Component.text("Check!", NamedTextColor.YELLOW));
                 }
             }
-            this.selected = null;
+
+            this.selected.remove(uuid);
         }
     }
 }

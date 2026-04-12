@@ -118,6 +118,7 @@ public class ChessBoard {
         if (movingPiece == Piece.NONE)
             return false;
 
+        // TODO Make promotion configurable
         Move move;
         if (movingPiece.getPieceType() == PieceType.PAWN && (rankIndex(to) == 7 || rankIndex(to) == 0)) {
             Piece promotion = movingPiece.getPieceSide() == Side.WHITE ? Piece.WHITE_QUEEN : Piece.BLACK_QUEEN;
@@ -227,6 +228,19 @@ public class ChessBoard {
 
     public boolean isKingAttacked() {
         return this.board.isKingAttacked();
+    }
+
+    public Side getSideToMove() {
+        return this.board.getSideToMove();
+    }
+
+    public Side getPieceSide(Square square) {
+        Piece piece = this.board.getPiece(square);
+        if (piece == Piece.NONE) {
+            return null;
+        }
+
+        return piece.getPieceSide();
     }
 
     public Optional<Square> toSquare(Location location) {
