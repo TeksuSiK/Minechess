@@ -96,6 +96,19 @@ public class ChessGame {
         this.game.setTermination(termination);
     }
 
+    public boolean isLegalPromotion(Square from, Square to) {
+        Board board = this.chessBoard.getBoard();
+        Piece movingPiece = board.getPiece(from);
+        if (movingPiece == Piece.NONE || movingPiece.getPieceType() != PieceType.PAWN) {
+            return false;
+        }
+        if (rankIndex(to) != 7 && rankIndex(to) != 0) {
+            return false;
+        }
+        Piece queenPromo = movingPiece.getPieceSide() == Side.WHITE ? Piece.WHITE_QUEEN : Piece.BLACK_QUEEN;
+        return this.game.getBoard().legalMoves().contains(new Move(from, to, queenPromo));
+    }
+
     public boolean movePiece(Square from, Square to) {
         Board board = this.chessBoard.getBoard();
         Piece movingPiece = board.getPiece(from);
@@ -103,22 +116,31 @@ public class ChessGame {
             return false;
         }
 
-        // TODO Make promotion configurable
-        Move move;
-        if (movingPiece.getPieceType() == PieceType.PAWN && (rankIndex(to) == 7 || rankIndex(to) == 0)) {
-            Piece promotion = movingPiece.getPieceSide() == Side.WHITE ? Piece.WHITE_QUEEN : Piece.BLACK_QUEEN;
-            move = new Move(from, to, promotion);
-        } else {
-            move = new Move(from, to);
-        }
-
+        Move move = new Move(from, to);
         if (!this.game.getBoard().legalMoves().contains(move)) {
             return false;
         }
 
         board.doMove(move);
         this.game.getHalfMoves().add(move);
+        this.chessBoard.handleMove(from, to, movingPiece);
+        return true;
+    }
 
+    public boolean movePiece(Square from, Square to, Piece promotion) {
+        Board board = this.chessBoard.getBoard();
+        Piece movingPiece = board.getPiece(from);
+        if (movingPiece == Piece.NONE) {
+            return false;
+        }
+
+        Move move = new Move(from, to, promotion);
+        if (!this.game.getBoard().legalMoves().contains(move)) {
+            return false;
+        }
+
+        board.doMove(move);
+        this.game.getHalfMoves().add(move);
         this.chessBoard.handleMove(from, to, movingPiece);
         return true;
     }
@@ -156,13 +178,17 @@ public class ChessGame {
     }
 
     public boolean proposeDraw(Player player) {
-        if (this.drawProposer != null) return false;
+        if (this.drawProposer != null) {
+            return false;
+        }
         this.drawProposer = player.getUniqueId();
         return true;
     }
 
     public boolean acceptDraw() {
-        if (this.drawProposer == null) return false;
+        if (this.drawProposer == null) {
+            return false;
+        }
         this.drawProposer = null;
         return true;
     }
@@ -176,15 +202,21 @@ public class ChessGame {
     }
 
     public boolean requestTakeback(Player player) {
-        if (this.takebackRequester != null) return false;
-        if (this.game.getHalfMoves().isEmpty()) return false;
+        if (this.takebackRequester != null) {
+            return false;
+        }
+        if (this.game.getHalfMoves().isEmpty()) {
+            return false;
+        }
         this.takebackRequester = player.getUniqueId();
         return true;
     }
 
     public boolean undoLastMove() {
         List<Move> halfMoves = this.game.getHalfMoves();
-        if (halfMoves.isEmpty()) return false;
+        if (halfMoves.isEmpty()) {
+            return false;
+        }
         halfMoves.remove(halfMoves.size() - 1);
         this.chessBoard.getBoard().undoMove();
         this.takebackRequester = null;
@@ -201,7 +233,9 @@ public class ChessGame {
 
     public Move getLastMove() {
         List<Move> halfMoves = this.game.getHalfMoves();
-        if (halfMoves.isEmpty()) return null;
+        if (halfMoves.isEmpty()) {
+            return null;
+        }
         return halfMoves.get(halfMoves.size() - 1);
     }
 

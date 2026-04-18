@@ -14,7 +14,7 @@ A chess plugin for Paper Minecraft servers. Players can create and play full che
 
 - **In-world chessboard** — board rendered from wool blocks, chess pieces displayed as labeled armor stands facing each player from their own perspective
 - **Full chess rule enforcement** via [chesslib](https://github.com/bhlangonijr/chesslib) — legal move validation, castling, en passant, checks, checkmates, stalemates, draws by repetition and insufficient material
-- **Move interaction** — right-click to select a piece, right-click again to move; legal destination squares highlight in green, the last move highlights in yellow
+- **Move interaction** — right-click to select a piece, right-click again to move; legal destination squares highlight in green, the last move highlights in yellow; pawn promotion opens a choice inventory (Queen, Rook, Bishop, Knight)
 - **Time controls** — optional timer with increment support (e.g. `10+2`); remaining time shown in the action bar for both players, automatic loss on timeout
 - **Scalable board** — configurable board size at creation time
 - **Multiple concurrent games** — any number of games can run simultaneously on the same server
@@ -51,7 +51,7 @@ The output jar will be in `build/libs/`. Drop it into your server's `plugins/` f
 
 ## TODO
 
-- [ ] **Piece promotion choice** — let the player pick which piece to promote a pawn to instead of defaulting to queen
+- [x] **Piece promotion choice** — let the player pick which piece to promote a pawn to instead of defaulting to queen
 - [x] **Draw proposals and take-back requests** — in-game proposals between players
 - [ ] **Persistent chessboards** — place boards on the map permanently; players walk up and join rather than creating a fresh board for every game
 - [ ] **Matchmaking, ELO and stats** — ranked matchmaking, player rating system and a leaderboard

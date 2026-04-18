@@ -347,6 +347,11 @@ public class ChessBoard {
         };
     }
 
+    public static String formatPieceName(Piece piece) {
+        String type = piece.getPieceType().value();
+        return piece.getFanSymbol() + " " + type.charAt(0) + type.substring(1).toLowerCase();
+    }
+
     private static String formatName(Piece piece) {
         String side = piece.getPieceSide().value();
         String type = piece.getPieceType().value();

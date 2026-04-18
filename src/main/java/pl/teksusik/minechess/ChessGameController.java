@@ -1,5 +1,7 @@
 package pl.teksusik.minechess;
 
+import com.github.bhlangonijr.chesslib.Piece;
+import com.github.bhlangonijr.chesslib.PieceType;
 import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.Square;
 import com.github.bhlangonijr.chesslib.game.GameResult;
@@ -8,12 +10,18 @@ import com.github.bhlangonijr.chesslib.move.Move;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -28,6 +36,9 @@ public class ChessGameController implements Listener {
 
     private final Map<UUID, Square> selected = new HashMap<>();
     private final Map<UUID, List<Square>> highlighted = new HashMap<>();
+    private final Map<UUID, PendingPromotion> pendingPromotions = new HashMap<>();
+
+    private record PendingPromotion(ChessGame game, Square from, Square to) {}
 
     public ChessGameController(MinechessPlugin plugin, ChessGameManager gameManager) {
         this.plugin = plugin;
@@ -78,8 +89,12 @@ public class ChessGameController implements Listener {
         Square selected = this.selected.get(uuid);
 
         if (selected == null) {
-            if (chessBoard.getPiece(clicked).isEmpty()) return;
-            if (chessGame.getPlayerSide(player) != chessGame.getPieceSide(clicked)) return;
+            if (chessBoard.getPiece(clicked).isEmpty()) {
+                return;
+            }
+            if (chessGame.getPlayerSide(player) != chessGame.getPieceSide(clicked)) {
+                return;
+            }
 
             this.selected.put(uuid, clicked);
 
@@ -107,64 +122,155 @@ public class ChessGameController implements Listener {
                 return;
             }
 
+            if (chessGame.isLegalPromotion(selected, clicked)) {
+                this.pendingPromotions.put(uuid, new PendingPromotion(chessGame, selected, clicked));
+                this.selected.remove(uuid);
+                this.plugin.getServer().getScheduler().runTask(this.plugin,
+                        () -> openPromotionInventory(player, chessGame.getPlayerSide(player)));
+                return;
+            }
+
             if (chessGame.movePiece(selected, clicked)) {
-                chessGame.cancelDraw();
-                chessGame.cancelTakeback();
-                chessGame.getTimer().ifPresent(ChessTimer::switchSide);
-
-                Player opponent = Bukkit.getPlayer(chessGame.getOpponentUuid(player));
-
-                this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
-                    chessBoard.unhighlightLastMove(player);
-                    if (opponent != null) {
-                        chessBoard.unhighlightLastMove(opponent);
-                    }
-
-                    chessBoard.setLastMove(selected, clicked);
-                    chessBoard.highlightLastMove(player);
-                    if (opponent != null) {
-                        chessBoard.highlightLastMove(opponent);
-                    }
-                });
-
-                if (chessGame.isMated()) {
-                    chessGame.getChessBoard().playCheckmateSound(clicked);
-
-                    player.sendMessage(Component.text("Checkmate! You win!", NamedTextColor.GREEN));
-                    if (opponent != null) {
-                        opponent.sendMessage(Component.text("Checkmate! You lose!", NamedTextColor.RED));
-                    }
-
-                    Side winner = chessGame.getSideToMove() == Side.WHITE ? Side.BLACK : Side.WHITE;
-                    GameResult result = winner == Side.WHITE ? GameResult.WHITE_WON : GameResult.BLACK_WON;
-                    chessGame.finish(result, Termination.NORMAL);
-                    this.endGame(chessGame, player, opponent);
-                } else if (chessGame.isStaleMate()) {
-                    player.sendMessage(Component.text("Stalemate! It's a draw!", NamedTextColor.GRAY));
-                    if (opponent != null) {
-                        opponent.sendMessage(Component.text("Stalemate! It's a draw!", NamedTextColor.GRAY));
-                    }
-
-                    chessGame.finish(GameResult.DRAW, Termination.NORMAL);
-                    this.endGame(chessGame, player, opponent);
-                } else if (chessGame.isDraw()) {
-                    player.sendMessage(Component.text("Draw!", NamedTextColor.GRAY));
-                    if (opponent != null) {
-                        opponent.sendMessage(Component.text("Draw!", NamedTextColor.GRAY));
-                    }
-
-                    chessGame.finish(GameResult.DRAW, Termination.NORMAL);
-                    this.endGame(chessGame, player, opponent);
-                } else if (chessGame.isKingAttacked()) {
-                    chessGame.getChessBoard().playCheckSound(clicked);
-
-                    if (opponent != null) {
-                        opponent.sendMessage(Component.text("Check!", NamedTextColor.YELLOW));
-                    }
-                }
+                handlePostMove(chessGame, player, selected, clicked);
             }
 
             this.selected.remove(uuid);
+        }
+    }
+
+    @EventHandler
+    public void onInventoryClick(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+
+        UUID uuid = player.getUniqueId();
+        PendingPromotion pending = this.pendingPromotions.get(uuid);
+        if (pending == null) {
+            return;
+        }
+
+        event.setCancelled(true);
+
+        if (event.getClickedInventory() != event.getView().getTopInventory()) {
+            return;
+        }
+
+        PieceType pieceType = switch (event.getSlot()) {
+            case 1 -> PieceType.QUEEN;
+            case 3 -> PieceType.ROOK;
+            case 5 -> PieceType.BISHOP;
+            case 7 -> PieceType.KNIGHT;
+            default -> null;
+        };
+
+        if (pieceType == null) {
+            return;
+        }
+
+        this.pendingPromotions.remove(uuid);
+        player.closeInventory();
+
+        ChessGame chessGame = pending.game();
+        Side side = chessGame.getPlayerSide(player);
+        Piece promotion = promotionPiece(side, pieceType);
+
+        if (chessGame.movePiece(pending.from(), pending.to(), promotion)) {
+            handlePostMove(chessGame, player, pending.from(), pending.to());
+        }
+    }
+
+    @EventHandler
+    public void onInventoryClose(InventoryCloseEvent event) {
+        if (!(event.getPlayer() instanceof Player player)) {
+            return;
+        }
+        this.pendingPromotions.remove(player.getUniqueId());
+    }
+
+    private void openPromotionInventory(Player player, Side side) {
+        Inventory inv = Bukkit.createInventory(null, 9, Component.text("Promote Pawn"));
+
+        Piece queen = side == Side.WHITE ? Piece.WHITE_QUEEN : Piece.BLACK_QUEEN;
+        Piece rook = side == Side.WHITE ? Piece.WHITE_ROOK : Piece.BLACK_ROOK;
+        Piece bishop = side == Side.WHITE ? Piece.WHITE_BISHOP : Piece.BLACK_BISHOP;
+        Piece knight = side == Side.WHITE ? Piece.WHITE_KNIGHT : Piece.BLACK_KNIGHT;
+
+        inv.setItem(1, promotionItem(ChessConfig.PROMOTION_QUEEN, ChessBoard.formatPieceName(queen)));
+        inv.setItem(3, promotionItem(ChessConfig.PROMOTION_ROOK, ChessBoard.formatPieceName(rook)));
+        inv.setItem(5, promotionItem(ChessConfig.PROMOTION_BISHOP, ChessBoard.formatPieceName(bishop)));
+        inv.setItem(7, promotionItem(ChessConfig.PROMOTION_KNIGHT, ChessBoard.formatPieceName(knight)));
+
+        player.openInventory(inv);
+    }
+
+    private static ItemStack promotionItem(Material material, String name) {
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(Component.text(name, NamedTextColor.WHITE));
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private static Piece promotionPiece(Side side, PieceType type) {
+        return switch (type) {
+            case QUEEN -> side == Side.WHITE ? Piece.WHITE_QUEEN : Piece.BLACK_QUEEN;
+            case ROOK -> side == Side.WHITE ? Piece.WHITE_ROOK : Piece.BLACK_ROOK;
+            case BISHOP -> side == Side.WHITE ? Piece.WHITE_BISHOP : Piece.BLACK_BISHOP;
+            case KNIGHT -> side == Side.WHITE ? Piece.WHITE_KNIGHT : Piece.BLACK_KNIGHT;
+            default -> side == Side.WHITE ? Piece.WHITE_QUEEN : Piece.BLACK_QUEEN;
+        };
+    }
+
+    private void handlePostMove(ChessGame chessGame, Player player, Square from, Square to) {
+        chessGame.cancelDraw();
+        chessGame.cancelTakeback();
+        chessGame.getTimer().ifPresent(ChessTimer::switchSide);
+
+        Player opponent = Bukkit.getPlayer(chessGame.getOpponentUuid(player));
+        ChessBoard chessBoard = chessGame.getChessBoard();
+
+        this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
+            chessBoard.unhighlightLastMove(player);
+            if (opponent != null) {
+                chessBoard.unhighlightLastMove(opponent);
+            }
+            chessBoard.setLastMove(from, to);
+            chessBoard.highlightLastMove(player);
+            if (opponent != null) {
+                chessBoard.highlightLastMove(opponent);
+            }
+        });
+
+        if (chessGame.isMated()) {
+            chessBoard.playCheckmateSound(to);
+            player.sendMessage(Component.text("Checkmate! You win!", NamedTextColor.GREEN));
+            if (opponent != null) {
+                opponent.sendMessage(Component.text("Checkmate! You lose!", NamedTextColor.RED));
+            }
+            Side winner = chessGame.getSideToMove() == Side.WHITE ? Side.BLACK : Side.WHITE;
+            GameResult result = winner == Side.WHITE ? GameResult.WHITE_WON : GameResult.BLACK_WON;
+            chessGame.finish(result, Termination.NORMAL);
+            this.endGame(chessGame, player, opponent);
+        } else if (chessGame.isStaleMate()) {
+            player.sendMessage(Component.text("Stalemate! It's a draw!", NamedTextColor.GRAY));
+            if (opponent != null) {
+                opponent.sendMessage(Component.text("Stalemate! It's a draw!", NamedTextColor.GRAY));
+            }
+            chessGame.finish(GameResult.DRAW, Termination.NORMAL);
+            this.endGame(chessGame, player, opponent);
+        } else if (chessGame.isDraw()) {
+            player.sendMessage(Component.text("Draw!", NamedTextColor.GRAY));
+            if (opponent != null) {
+                opponent.sendMessage(Component.text("Draw!", NamedTextColor.GRAY));
+            }
+            chessGame.finish(GameResult.DRAW, Termination.NORMAL);
+            this.endGame(chessGame, player, opponent);
+        } else if (chessGame.isKingAttacked()) {
+            chessBoard.playCheckSound(to);
+            if (opponent != null) {
+                opponent.sendMessage(Component.text("Check!", NamedTextColor.YELLOW));
+            }
         }
     }
 
