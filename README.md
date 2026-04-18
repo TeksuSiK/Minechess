@@ -19,6 +19,7 @@ A chess plugin for Paper Minecraft servers. Players can create and play full che
 - **Scalable board** — configurable board size at creation time
 - **Multiple concurrent games** — any number of games can run simultaneously on the same server
 - **Sound & particle effects** — distinct sounds for moves, captures, checks and checkmate; particles on captures
+- **Draw proposals and take-back requests** — either player can propose a draw or request to undo the last move; the opponent accepts or declines via clickable chat buttons
 - **PGN export** — full game history exported as PGN at the end of every game, with a clickable chat message to copy it to clipboard
 
 ## Requirements
@@ -40,12 +41,18 @@ The output jar will be in `build/libs/`. Drop it into your server's `plugins/` f
 |---|---|
 | `/chess create [scale] [time] [increment]` | Create a new chessboard at your location. `scale` sets the block-per-square size, `time` sets initial seconds per player, `increment` adds seconds per move. |
 | `/chess join` | Join an open game as the black player. |
-| `/chess leave` | Leave your current game. |
+| `/chess leave` | Leave your current game (counts as a loss if the game is in progress). |
+| `/chess draw` | Propose a draw to your opponent. |
+| `/chess draw accept` | Accept your opponent's draw offer. |
+| `/chess draw decline` | Decline your opponent's draw offer. |
+| `/chess takeback` | Request to undo the last move. |
+| `/chess takeback accept` | Accept your opponent's take-back request. |
+| `/chess takeback decline` | Decline your opponent's take-back request. |
 
 ## TODO
 
 - [ ] **Piece promotion choice** — let the player pick which piece to promote a pawn to instead of defaulting to queen
-- [ ] **Draw proposals and take-back requests** — in-game proposals between players
+- [x] **Draw proposals and take-back requests** — in-game proposals between players
 - [ ] **Persistent chessboards** — place boards on the map permanently; players walk up and join rather than creating a fresh board for every game
 - [ ] **Matchmaking, ELO and stats** — ranked matchmaking, player rating system and a leaderboard
 - [ ] **Board coordinate labels** — rank and file labels (A–H, 1–8) on the edges of the board

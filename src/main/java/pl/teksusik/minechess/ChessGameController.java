@@ -6,8 +6,6 @@ import com.github.bhlangonijr.chesslib.game.GameResult;
 import com.github.bhlangonijr.chesslib.game.Termination;
 import com.github.bhlangonijr.chesslib.move.Move;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.event.ClickEvent;
-import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -110,6 +108,8 @@ public class ChessGameController implements Listener {
             }
 
             if (chessGame.movePiece(selected, clicked)) {
+                chessGame.cancelDraw();
+                chessGame.cancelTakeback();
                 chessGame.getTimer().ifPresent(ChessTimer::switchSide);
 
                 Player opponent = Bukkit.getPlayer(chessGame.getOpponentUuid(player));
@@ -169,19 +169,6 @@ public class ChessGameController implements Listener {
     }
 
     private void endGame(ChessGame game, Player player, Player opponent) {
-        String pgn = game.exportToPgn();
-        Component pgnMessage = Component.text("[Click to copy PGN]", NamedTextColor.AQUA)
-                .clickEvent(ClickEvent.copyToClipboard(pgn))
-                .hoverEvent(HoverEvent.showText(Component.text(pgn)));
-
-        if (player != null) {
-            player.sendMessage(pgnMessage);
-        }
-
-        if (opponent != null) {
-            opponent.sendMessage(pgnMessage);
-        }
-
-        this.gameManager.removeGame(game.getUuid());
+        this.gameManager.endGame(game, player, opponent);
     }
 }

@@ -98,6 +98,12 @@ public class ChessBoard {
         }
     }
 
+    public void respawnPieces() {
+        this.pieces.values().forEach(ArmorStand::remove);
+        this.pieces.clear();
+        this.spawnPieces();
+    }
+
     public void clear() {
         World world = this.origin.getWorld();
 

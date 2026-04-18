@@ -3,6 +3,7 @@ package pl.teksusik.minechess;
 import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.game.GameResult;
 import com.github.bhlangonijr.chesslib.game.Termination;
+import com.github.bhlangonijr.chesslib.move.Move;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
@@ -106,6 +107,174 @@ public class ChessCommand implements CommandExecutor {
             }
         }
 
+        if ("draw".equalsIgnoreCase(args[0])) {
+            Optional<ChessGame> gameOptional = this.gameManager.findGameByPlayer(player);
+            if (gameOptional.isEmpty()) {
+                player.sendMessage(Component.text("You are not in any game!", NamedTextColor.RED));
+                return true;
+            }
+
+            ChessGame game = gameOptional.get();
+            if (!game.isStarted()) {
+                player.sendMessage(Component.text("The game has not started yet!", NamedTextColor.RED));
+                return true;
+            }
+
+            String sub = args.length > 1 ? args[1].toLowerCase() : "";
+
+            if ("accept".equals(sub)) {
+                if (game.getDrawProposer() == null) {
+                    player.sendMessage(Component.text("There is no pending draw offer.", NamedTextColor.RED));
+                    return true;
+                }
+                if (game.getDrawProposer().equals(player.getUniqueId())) {
+                    player.sendMessage(Component.text("You cannot accept your own draw offer.", NamedTextColor.RED));
+                    return true;
+                }
+                game.acceptDraw();
+                game.finish(GameResult.DRAW, Termination.ADJUDICATION);
+
+                Player opponent = Bukkit.getPlayer(game.getOpponentUuid(player));
+                player.sendMessage(Component.text("Draw agreed.", NamedTextColor.GRAY));
+                if (opponent != null) {
+                    opponent.sendMessage(Component.text("Draw agreed.", NamedTextColor.GRAY));
+                }
+
+                this.gameManager.endGame(game, player, opponent);
+            } else if ("decline".equals(sub)) {
+                if (game.getDrawProposer() == null) {
+                    player.sendMessage(Component.text("There is no pending draw offer.", NamedTextColor.RED));
+                    return true;
+                }
+                if (game.getDrawProposer().equals(player.getUniqueId())) {
+                    player.sendMessage(Component.text("You cannot decline your own draw offer.", NamedTextColor.RED));
+                    return true;
+                }
+                game.cancelDraw();
+                player.sendMessage(Component.text("Draw offer declined.", NamedTextColor.GRAY));
+                Player proposer = Bukkit.getPlayer(game.getOpponentUuid(player));
+                if (proposer != null) {
+                    proposer.sendMessage(Component.text("Your draw offer was declined.", NamedTextColor.RED));
+                }
+            } else {
+                if (game.getDrawProposer() != null) {
+                    player.sendMessage(Component.text("A draw offer is already pending.", NamedTextColor.RED));
+                    return true;
+                }
+                if (!game.proposeDraw(player)) {
+                    player.sendMessage(Component.text("Could not propose a draw.", NamedTextColor.RED));
+                    return true;
+                }
+                player.sendMessage(Component.text("Draw offer sent.", NamedTextColor.YELLOW));
+
+                Player opponent = Bukkit.getPlayer(game.getOpponentUuid(player));
+                if (opponent != null) {
+                    Component offer = Component.text(player.getName() + " offers a draw. ", NamedTextColor.YELLOW)
+                            .append(Component.text("[Accept]", NamedTextColor.GREEN)
+                                    .clickEvent(ClickEvent.runCommand("/chess draw accept"))
+                                    .hoverEvent(HoverEvent.showText(Component.text("Accept the draw offer"))))
+                            .append(Component.text(" "))
+                            .append(Component.text("[Decline]", NamedTextColor.RED)
+                                    .clickEvent(ClickEvent.runCommand("/chess draw decline"))
+                                    .hoverEvent(HoverEvent.showText(Component.text("Decline the draw offer"))));
+                    opponent.sendMessage(offer);
+                }
+            }
+        }
+
+        if ("takeback".equalsIgnoreCase(args[0])) {
+            Optional<ChessGame> gameOptional = this.gameManager.findGameByPlayer(player);
+            if (gameOptional.isEmpty()) {
+                player.sendMessage(Component.text("You are not in any game!", NamedTextColor.RED));
+                return true;
+            }
+
+            ChessGame game = gameOptional.get();
+            if (!game.isStarted()) {
+                player.sendMessage(Component.text("The game has not started yet!", NamedTextColor.RED));
+                return true;
+            }
+
+            String sub = args.length > 1 ? args[1].toLowerCase() : "";
+
+            if ("accept".equals(sub)) {
+                if (game.getTakebackRequester() == null) {
+                    player.sendMessage(Component.text("There is no pending take-back request.", NamedTextColor.RED));
+                    return true;
+                }
+                if (game.getTakebackRequester().equals(player.getUniqueId())) {
+                    player.sendMessage(Component.text("You cannot accept your own take-back request.", NamedTextColor.RED));
+                    return true;
+                }
+
+                Player requester = Bukkit.getPlayer(game.getTakebackRequester());
+                if (!game.undoLastMove()) {
+                    player.sendMessage(Component.text("Could not undo the last move.", NamedTextColor.RED));
+                    return true;
+                }
+
+                ChessBoard chessBoard = game.getChessBoard();
+                this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
+                    chessBoard.unhighlightLastMove(player);
+                    if (requester != null) chessBoard.unhighlightLastMove(requester);
+
+                    chessBoard.respawnPieces();
+
+                    Move newLast = game.getLastMove();
+                    if (newLast != null) {
+                        chessBoard.setLastMove(newLast.getFrom(), newLast.getTo());
+                        chessBoard.highlightLastMove(player);
+                        if (requester != null) chessBoard.highlightLastMove(requester);
+                    } else {
+                        chessBoard.setLastMove(null, null);
+                    }
+                });
+
+                player.sendMessage(Component.text("Take-back accepted.", NamedTextColor.GRAY));
+                if (requester != null) {
+                    requester.sendMessage(Component.text("Your take-back was accepted.", NamedTextColor.GREEN));
+                }
+            } else if ("decline".equals(sub)) {
+                if (game.getTakebackRequester() == null) {
+                    player.sendMessage(Component.text("There is no pending take-back request.", NamedTextColor.RED));
+                    return true;
+                }
+                if (game.getTakebackRequester().equals(player.getUniqueId())) {
+                    player.sendMessage(Component.text("You cannot decline your own take-back request.", NamedTextColor.RED));
+                    return true;
+                }
+                Player requester = Bukkit.getPlayer(game.getTakebackRequester());
+                game.cancelTakeback();
+                player.sendMessage(Component.text("Take-back request declined.", NamedTextColor.GRAY));
+                if (requester != null) {
+                    requester.sendMessage(Component.text("Your take-back request was declined.", NamedTextColor.RED));
+                }
+            } else {
+                if (game.getTakebackRequester() != null) {
+                    player.sendMessage(Component.text("A take-back request is already pending.", NamedTextColor.RED));
+                    return true;
+                }
+                if (!game.requestTakeback(player)) {
+                    player.sendMessage(Component.text("There are no moves to take back.", NamedTextColor.RED));
+                    return true;
+                }
+                player.sendMessage(Component.text("Take-back request sent.", NamedTextColor.YELLOW));
+
+                Player opponent = Bukkit.getPlayer(game.getOpponentUuid(player));
+                if (opponent != null) {
+                    Component request = Component.text(player.getName() + " requests a take-back. ", NamedTextColor.YELLOW)
+                            .append(Component.text("[Accept]", NamedTextColor.GREEN)
+                                    .clickEvent(ClickEvent.runCommand("/chess takeback accept"))
+                                    .hoverEvent(HoverEvent.showText(Component.text("Accept the take-back request"))))
+                            .append(Component.text(" "))
+                            .append(Component.text("[Decline]", NamedTextColor.RED)
+                                    .clickEvent(ClickEvent.runCommand("/chess takeback decline"))
+                                    .hoverEvent(HoverEvent.showText(Component.text("Decline the take-back request"))));
+                    opponent.sendMessage(request);
+                }
+            }
+        }
+
         if ("leave".equalsIgnoreCase(args[0])) {
             Optional<ChessGame> gameOptional = this.gameManager.findGameByPlayer(player);
             if (gameOptional.isEmpty()) {
@@ -120,22 +289,15 @@ public class ChessCommand implements CommandExecutor {
                 GameResult result = leavingSide == Side.WHITE ? GameResult.BLACK_WON : GameResult.WHITE_WON;
                 game.finish(result, Termination.ABANDONED);
 
-                String pgn = game.exportToPgn();
-                Component pgnMessage = Component.text("[Click to copy PGN]", NamedTextColor.AQUA)
-                        .clickEvent(ClickEvent.copyToClipboard(pgn))
-                        .hoverEvent(HoverEvent.showText(Component.text(pgn)));
-
-                player.sendMessage(pgnMessage);
-                if (game.getOpponentUuid(player) != null) {
-                    Player opponent = Bukkit.getPlayer(game.getOpponentUuid(player));
-                    if (opponent != null) {
-                        opponent.sendMessage(Component.text("Your opponent has left the game!", NamedTextColor.RED));
-                        opponent.sendMessage(pgnMessage);
-                    }
+                Player opponent = game.getOpponentUuid(player) != null ? Bukkit.getPlayer(game.getOpponentUuid(player)) : null;
+                if (opponent != null) {
+                    opponent.sendMessage(Component.text("Your opponent has left the game!", NamedTextColor.RED));
                 }
+                this.gameManager.endGame(game, player, opponent);
+            } else {
+                this.gameManager.removeGame(game.getUuid());
             }
 
-            this.gameManager.removeGame(game.getUuid());
             player.sendMessage(Component.text("You have left the game.", NamedTextColor.GRAY));
         }
 

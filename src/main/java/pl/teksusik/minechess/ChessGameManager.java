@@ -4,6 +4,8 @@ import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.game.GameResult;
 import com.github.bhlangonijr.chesslib.game.Termination;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -83,6 +85,18 @@ public class ChessGameManager {
 
             this.timerTasks.put(game.getUuid(), task);
         });
+    }
+
+    public void endGame(ChessGame game, Player player, Player opponent) {
+        String pgn = game.exportToPgn();
+        if (pgn != null) {
+            Component pgnMessage = Component.text("[Click to copy PGN]", NamedTextColor.AQUA)
+                    .clickEvent(ClickEvent.copyToClipboard(pgn))
+                    .hoverEvent(HoverEvent.showText(Component.text(pgn)));
+            if (player != null) player.sendMessage(pgnMessage);
+            if (opponent != null) opponent.sendMessage(pgnMessage);
+        }
+        this.removeGame(game.getUuid());
     }
 
     public void removeGame(UUID uuid) {

@@ -36,6 +36,9 @@ public class ChessGame {
 
     private final ChessTimer timer;
 
+    private UUID drawProposer;
+    private UUID takebackRequester;
+
     public ChessGame(Location origin, BlockFace facing, int scale) {
         this(origin, facing, scale, null);
     }
@@ -152,6 +155,56 @@ public class ChessGame {
         return this.players.get(opponent);
     }
 
+    public boolean proposeDraw(Player player) {
+        if (this.drawProposer != null) return false;
+        this.drawProposer = player.getUniqueId();
+        return true;
+    }
+
+    public boolean acceptDraw() {
+        if (this.drawProposer == null) return false;
+        this.drawProposer = null;
+        return true;
+    }
+
+    public void cancelDraw() {
+        this.drawProposer = null;
+    }
+
+    public UUID getDrawProposer() {
+        return this.drawProposer;
+    }
+
+    public boolean requestTakeback(Player player) {
+        if (this.takebackRequester != null) return false;
+        if (this.game.getHalfMoves().isEmpty()) return false;
+        this.takebackRequester = player.getUniqueId();
+        return true;
+    }
+
+    public boolean undoLastMove() {
+        List<Move> halfMoves = this.game.getHalfMoves();
+        if (halfMoves.isEmpty()) return false;
+        halfMoves.remove(halfMoves.size() - 1);
+        this.chessBoard.getBoard().undoMove();
+        this.takebackRequester = null;
+        return true;
+    }
+
+    public void cancelTakeback() {
+        this.takebackRequester = null;
+    }
+
+    public UUID getTakebackRequester() {
+        return this.takebackRequester;
+    }
+
+    public Move getLastMove() {
+        List<Move> halfMoves = this.game.getHalfMoves();
+        if (halfMoves.isEmpty()) return null;
+        return halfMoves.get(halfMoves.size() - 1);
+    }
+
     public List<Move> getLegalMovesFrom(Square from) {
         return this.game.getBoard().legalMoves().stream()
                 .filter(move -> move.getFrom() == from)
@@ -188,6 +241,9 @@ public class ChessGame {
     }
 
     public String exportToPgn() {
+        if (this.game.getHalfMoves().isEmpty()) {
+            return null;
+        }
         return this.game.toPgn(true, true);
     }
 
